@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+
+import requests
+import sys
+import json
+from datetime import datetime, timedelta
+
+class CashFlowAPITester:
+    def __init__(self, base_url="https://cash-flow-app-88.preview.emergentagent.com"):
+        self.base_url = base_url
+        self.api_url = f"{base_url}/api"
+        self.session_token = "test_session_1763836690158"  # From MongoDB setup
+        self.user_id = "test-user-1763836690158"
+        self.headers = {
+            'Content-Type': 'application/json',
+            'Authorization': f'Bearer {self.session_token}'
+        }
+        self.tests_run = 0
+        self.tests_passed = 0
+        self.test_results = []
+
+    def log_test(self, name, success, details=""):
+        """Log test result"""
+        self.tests_run += 1
+        if success:
+            self.tests_passed += 1
+            status = "✅ PASS"
+        else:
+            status = "❌ FAIL"
+        
+        result = f"{status} - {name}"
+        if details:
+            result += f" | {details}"
+        
+        print(result)
+        self.test_results.append({
+            "name": name,
+            "success": success,
+            "details": details
+        })
+        return success
+
+    def test_auth_me(self):
+        """Test authentication endpoint"""
+        try:
+            response = requests.get(f"{self.api_url}/auth/me", headers=self.headers, timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                details += f" | User: {data.get('name', 'Unknown')}"
+            return self.log_test("Auth - Get Current User", success, details)
+        except Exception as e:
+            return self.log_test("Auth - Get Current User", False, f"Error: {str(e)}")
+
+    def test_create_transaction(self, transaction_data):
+        """Test creating a transaction"""
+        try:
+            response = requests.post(
+                f"{self.api_url}/transactions", 
+                json=transaction_data, 
+                headers=self.headers,
+                timeout=10
+            )
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                transaction_id = data.get('id')
+                details += f" | ID: {transaction_id}"
+                return self.log_test(f"Create Transaction ({transaction_data['type']} - {transaction_data['currency']})", success, details), transaction_id
+            else:
+                details += f" | Response: {response.text[:100]}"
+                return self.log_test(f"Create Transaction ({transaction_data['type']} - {transaction_data['currency']})", success, details), None
+        except Exception as e:
+            return self.log_test(f"Create Transaction ({transaction_data['type']} - {transaction_data['currency']})", False, f"Error: {str(e)}"), None
+
+    def test_get_transactions(self, filters=None):
+        """Test getting transactions with optional filters"""
+        try:
+            params = filters or {}
+            response = requests.get(
+                f"{self.api_url}/transactions", 
+                params=params,
+                headers=self.headers,
+                timeout=10
+            )
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                count = len(data)
+                details += f" | Count: {count}"
+                filter_desc = ", ".join([f"{k}={v}" for k, v in (filters or {}).items()])
+                test_name = f"Get Transactions" + (f" (filters: {filter_desc})" if filter_desc else "")
+                return self.log_test(test_name, success, details), data
+            else:
+                details += f" | Response: {response.text[:100]}"
+                return self.log_test("Get Transactions", success, details), []
+        except Exception as e:
+            return self.log_test("Get Transactions", False, f"Error: {str(e)}"), []
+
+    def test_update_transaction(self, transaction_id, update_data):
+        """Test updating a transaction"""
+        try:
+            response = requests.put(
+                f"{self.api_url}/transactions/{transaction_id}", 
+                json=update_data, 
+                headers=self.headers,
+                timeout=10
+            )
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                details += f" | Updated amount: {data.get('amount', 'N/A')}"
+            else:
+                details += f" | Response: {response.text[:100]}"
+            return self.log_test("Update Transaction", success, details)
+        except Exception as e:
+            return self.log_test("Update Transaction", False, f"Error: {str(e)}")
+
+    def test_delete_transaction(self, transaction_id):
+        """Test deleting a transaction"""
+        try:
+            response = requests.delete(
+                f"{self.api_url}/transactions/{transaction_id}", 
+                headers=self.headers,
+                timeout=10
+            )
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                details += f" | Message: {data.get('message', 'N/A')}"
+            else:
+                details += f" | Response: {response.text[:100]}"
+            return self.log_test("Delete Transaction", success, details)
+        except Exception as e:
+            return self.log_test("Delete Transaction", False, f"Error: {str(e)}")
+
+    def test_analytics_summary(self, filters=None):
+        """Test analytics summary endpoint"""
+        try:
+            params = filters or {}
+            response = requests.get(
+                f"{self.api_url}/analytics/summary", 
+                params=params,
+                headers=self.headers,
+                timeout=10
+            )
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                pen_balance = data.get('totals', {}).get('PEN', {}).get('balance', 0)
+                usd_balance = data.get('totals', {}).get('USD', {}).get('balance', 0)
+                details += f" | PEN Balance: {pen_balance}, USD Balance: {usd_balance}"
+            else:
+                details += f" | Response: {response.text[:100]}"
+            return self.log_test("Analytics Summary", success, details)
+        except Exception as e:
+            return self.log_test("Analytics Summary", False, f"Error: {str(e)}")
+
+    def test_logout(self):
+        """Test logout endpoint"""
+        try:
+            response = requests.post(f"{self.api_url}/auth/logout", headers=self.headers, timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                data = response.json()
+                details += f" | Message: {data.get('message', 'N/A')}"
+            return self.log_test("Auth - Logout", success, details)
+        except Exception as e:
+            return self.log_test("Auth - Logout", False, f"Error: {str(e)}")
+
+    def run_comprehensive_test(self):
+        """Run all tests in sequence"""
+        print("🚀 Starting Cash Flow API Tests")
+        print(f"📍 Testing against: {self.api_url}")
+        print(f"🔑 Using session token: {self.session_token[:20]}...")
+        print("=" * 60)
+
+        # Test 1: Authentication
+        if not self.test_auth_me():
+            print("❌ Authentication failed - stopping tests")
+            return False
+
+        # Test 2: Create transactions (different types and currencies)
+        test_transactions = [
+            {
+                "type": "income",
+                "amount": 1500.00,
+                "currency": "PEN",
+                "category": "Salud",
+                "description": "Consulta médica",
+                "date": "2025-01-20"
+            },
+            {
+                "type": "expense",
+                "amount": 250.50,
+                "currency": "PEN",
+                "category": "Comida",
+                "description": "Almuerzo restaurante",
+                "date": "2025-01-20"
+            },
+            {
+                "type": "income",
+                "amount": 500.00,
+                "currency": "USD",
+                "category": "Sin categoría",
+                "description": "Freelance work",
+                "date": "2025-01-19"
+            },
+            {
+                "type": "expense",
+                "amount": 75.25,
+                "currency": "USD",
+                "category": "Entretenimiento",
+                "description": "Movie tickets",
+                "date": "2025-01-19"
+            },
+            {
+                "type": "expense",
+                "amount": 120.00,
+                "currency": "PEN",
+                "category": "Personalizada",
+                "custom_category": "Regalos",
+                "description": "Regalo cumpleaños",
+                "date": "2025-01-18"
+            }
+        ]
+
+        created_ids = []
+        for transaction in test_transactions:
+            success, transaction_id = self.test_create_transaction(transaction)
+            if success and transaction_id:
+                created_ids.append(transaction_id)
+
+        # Test 3: Get all transactions
+        success, transactions = self.test_get_transactions()
+        
+        # Test 4: Test filters
+        filter_tests = [
+            {"type": "income"},
+            {"type": "expense"},
+            {"currency": "PEN"},
+            {"currency": "USD"},
+            {"category": "Comida"},
+            {"start_date": "2025-01-19", "end_date": "2025-01-20"}
+        ]
+        
+        for filters in filter_tests:
+            self.test_get_transactions(filters)
+
+        # Test 5: Update transaction (if we have any)
+        if created_ids:
+            update_data = {
+                "amount": 300.00,
+                "description": "Updated description"
+            }
+            self.test_update_transaction(created_ids[0], update_data)
+
+        # Test 6: Analytics
+        self.test_analytics_summary()
+        self.test_analytics_summary({"currency": "PEN"})
+        self.test_analytics_summary({"currency": "USD"})
+
+        # Test 7: Delete one transaction (if we have any)
+        if created_ids:
+            self.test_delete_transaction(created_ids[-1])
+
+        # Test 8: Logout
+        self.test_logout()
+
+        return True
+
+    def print_summary(self):
+        """Print test summary"""
+        print("\n" + "=" * 60)
+        print("📊 TEST SUMMARY")
+        print("=" * 60)
+        print(f"Total Tests: {self.tests_run}")
+        print(f"Passed: {self.tests_passed}")
+        print(f"Failed: {self.tests_run - self.tests_passed}")
+        print(f"Success Rate: {(self.tests_passed/self.tests_run*100):.1f}%" if self.tests_run > 0 else "0%")
+        
+        # Show failed tests
+        failed_tests = [r for r in self.test_results if not r['success']]
+        if failed_tests:
+            print("\n❌ FAILED TESTS:")
+            for test in failed_tests:
+                print(f"  • {test['name']}: {test['details']}")
+        
+        return self.tests_passed == self.tests_run
+
+def main():
+    tester = CashFlowAPITester()
+    
+    try:
+        success = tester.run_comprehensive_test()
+        tester.print_summary()
+        return 0 if success else 1
+    except KeyboardInterrupt:
+        print("\n⚠️  Tests interrupted by user")
+        return 1
+    except Exception as e:
+        print(f"\n💥 Unexpected error: {str(e)}")
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
