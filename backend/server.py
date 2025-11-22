@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Header, Response, Request
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +7,10 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Optional
 import uuid
-from datetime import datetime, timezone
-
+from datetime import datetime, timezone, timedelta
+import requests
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -25,46 +26,368 @@ app = FastAPI()
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# ==================== MODELS ====================
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+class User(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    email: str
+    name: str
+    picture: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class UserSession(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    user_id: str
+    session_token: str
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+class Transaction(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    type: str  # "income" or "expense"
+    amount: float
+    currency: str  # "PEN" or "USD"
+    category: str
+    custom_category: Optional[str] = None
+    description: Optional[str] = None
+    date: str  # YYYY-MM-DD format
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+class SessionCreate(BaseModel):
+    session_id: str
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+class TransactionCreate(BaseModel):
+    type: str
+    amount: float
+    currency: str
+    category: str
+    custom_category: Optional[str] = None
+    description: Optional[str] = None
+    date: str
+
+class TransactionUpdate(BaseModel):
+    type: Optional[str] = None
+    amount: Optional[float] = None
+    currency: Optional[str] = None
+    category: Optional[str] = None
+    custom_category: Optional[str] = None
+    description: Optional[str] = None
+    date: Optional[str] = None
+
+# ==================== AUTH DEPENDENCY ====================
+
+async def get_current_user(request: Request, authorization: Optional[str] = Header(None)) -> User:
+    # First check cookie
+    session_token = request.cookies.get("session_token")
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
+    # Fallback to Authorization header
+    if not session_token and authorization:
+        if authorization.startswith("Bearer "):
+            session_token = authorization.replace("Bearer ", "")
     
-    return status_checks
+    if not session_token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    # Find session
+    session = await db.user_sessions.find_one({"session_token": session_token})
+    if not session:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    
+    # Check expiration
+    if session["expires_at"] < datetime.now(timezone.utc):
+        await db.user_sessions.delete_one({"session_token": session_token})
+        raise HTTPException(status_code=401, detail="Session expired")
+    
+    # Find user
+    user_doc = await db.users.find_one({"id": session["user_id"]}, {"_id": 0})
+    if not user_doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    # Convert timestamp if needed
+    if isinstance(user_doc['created_at'], str):
+        user_doc['created_at'] = datetime.fromisoformat(user_doc['created_at'])
+    
+    return User(**user_doc)
+
+# ==================== AUTH ROUTES ====================
+
+@api_router.post("/auth/session")
+async def create_session(data: SessionCreate, response: Response):
+    """Process session_id and create session_token"""
+    try:
+        # Call Emergent auth API
+        headers = {"X-Session-ID": data.session_id}
+        auth_response = requests.get(
+            "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+            headers=headers,
+            timeout=10
+        )
+        
+        if auth_response.status_code != 200:
+            raise HTTPException(status_code=400, detail="Invalid session ID")
+        
+        auth_data = auth_response.json()
+        
+        # Check if user exists
+        existing_user = await db.users.find_one({"email": auth_data["email"]}, {"_id": 0})
+        
+        if existing_user:
+            user = User(**existing_user)
+        else:
+            # Create new user
+            user = User(
+                id=auth_data["id"],
+                email=auth_data["email"],
+                name=auth_data["name"],
+                picture=auth_data.get("picture")
+            )
+            user_doc = user.model_dump()
+            user_doc["created_at"] = user_doc["created_at"].isoformat()
+            await db.users.insert_one(user_doc)
+        
+        # Create session
+        session_token = auth_data["session_token"]
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        
+        session = UserSession(
+            user_id=user.id,
+            session_token=session_token,
+            expires_at=expires_at
+        )
+        
+        session_doc = session.model_dump()
+        session_doc["expires_at"] = session_doc["expires_at"].isoformat()
+        session_doc["created_at"] = session_doc["created_at"].isoformat()
+        await db.user_sessions.insert_one(session_doc)
+        
+        # Set cookie
+        response.set_cookie(
+            key="session_token",
+            value=session_token,
+            httponly=True,
+            secure=True,
+            samesite="none",
+            path="/",
+            max_age=7*24*60*60
+        )
+        
+        return {"user": user.model_dump(), "session_token": session_token}
+    
+    except requests.RequestException as e:
+        raise HTTPException(status_code=500, detail=f"Auth service error: {str(e)}")
+
+@api_router.get("/auth/me", response_model=User)
+async def get_me(request: Request, authorization: Optional[str] = Header(None)):
+    """Get current user"""
+    return await get_current_user(request, authorization)
+
+@api_router.post("/auth/logout")
+async def logout(request: Request, response: Response, authorization: Optional[str] = Header(None)):
+    """Logout user"""
+    session_token = request.cookies.get("session_token")
+    if not session_token and authorization:
+        if authorization.startswith("Bearer "):
+            session_token = authorization.replace("Bearer ", "")
+    
+    if session_token:
+        await db.user_sessions.delete_one({"session_token": session_token})
+    
+    response.delete_cookie("session_token", path="/", samesite="none", secure=True)
+    return {"message": "Logged out successfully"}
+
+# ==================== TRANSACTION ROUTES ====================
+
+@api_router.post("/transactions", response_model=Transaction)
+async def create_transaction(data: TransactionCreate, request: Request, authorization: Optional[str] = Header(None)):
+    """Create a new transaction"""
+    user = await get_current_user(request, authorization)
+    
+    transaction = Transaction(
+        user_id=user.id,
+        type=data.type,
+        amount=data.amount,
+        currency=data.currency,
+        category=data.category,
+        custom_category=data.custom_category,
+        description=data.description,
+        date=data.date
+    )
+    
+    transaction_doc = transaction.model_dump()
+    transaction_doc["created_at"] = transaction_doc["created_at"].isoformat()
+    transaction_doc["updated_at"] = transaction_doc["updated_at"].isoformat()
+    
+    await db.transactions.insert_one(transaction_doc)
+    return transaction
+
+@api_router.get("/transactions", response_model=List[Transaction])
+async def get_transactions(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    type: Optional[str] = None,
+    currency: Optional[str] = None,
+    category: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None
+):
+    """Get user transactions with filters"""
+    user = await get_current_user(request, authorization)
+    
+    query = {"user_id": user.id}
+    
+    if type:
+        query["type"] = type
+    if currency:
+        query["currency"] = currency
+    if category:
+        query["category"] = category
+    if start_date:
+        query["date"] = {"$gte": start_date}
+    if end_date:
+        if "date" not in query:
+            query["date"] = {}
+        query["date"]["$lte"] = end_date
+    
+    transactions = await db.transactions.find(query, {"_id": 0}).sort("date", -1).to_list(1000)
+    
+    # Convert timestamps
+    for t in transactions:
+        if isinstance(t['created_at'], str):
+            t['created_at'] = datetime.fromisoformat(t['created_at'])
+        if isinstance(t['updated_at'], str):
+            t['updated_at'] = datetime.fromisoformat(t['updated_at'])
+    
+    return transactions
+
+@api_router.put("/transactions/{transaction_id}", response_model=Transaction)
+async def update_transaction(
+    transaction_id: str,
+    data: TransactionUpdate,
+    request: Request,
+    authorization: Optional[str] = Header(None)
+):
+    """Update a transaction"""
+    user = await get_current_user(request, authorization)
+    
+    # Check if transaction exists and belongs to user
+    existing = await db.transactions.find_one({"id": transaction_id, "user_id": user.id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    # Update fields
+    update_data = {k: v for k, v in data.model_dump().items() if v is not None}
+    if update_data:
+        update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        await db.transactions.update_one({"id": transaction_id}, {"$set": update_data})
+    
+    # Get updated transaction
+    updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    
+    # Convert timestamps
+    if isinstance(updated['created_at'], str):
+        updated['created_at'] = datetime.fromisoformat(updated['created_at'])
+    if isinstance(updated['updated_at'], str):
+        updated['updated_at'] = datetime.fromisoformat(updated['updated_at'])
+    
+    return Transaction(**updated)
+
+@api_router.delete("/transactions/{transaction_id}")
+async def delete_transaction(transaction_id: str, request: Request, authorization: Optional[str] = Header(None)):
+    """Delete a transaction"""
+    user = await get_current_user(request, authorization)
+    
+    result = await db.transactions.delete_one({"id": transaction_id, "user_id": user.id})
+    
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    return {"message": "Transaction deleted successfully"}
+
+# ==================== ANALYTICS ROUTES ====================
+
+@api_router.get("/analytics/summary")
+async def get_summary(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    period: str = "month",  # day, week, month
+    currency: Optional[str] = None,
+    category: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None
+):
+    """Get analytics summary"""
+    user = await get_current_user(request, authorization)
+    
+    query = {"user_id": user.id}
+    
+    if currency:
+        query["currency"] = currency
+    if category:
+        query["category"] = category
+    if start_date:
+        query["date"] = {"$gte": start_date}
+    if end_date:
+        if "date" not in query:
+            query["date"] = {}
+        query["date"]["$lte"] = end_date
+    
+    transactions = await db.transactions.find(query, {"_id": 0}).to_list(10000)
+    
+    # Calculate totals
+    totals = {
+        "PEN": {"income": 0, "expense": 0, "balance": 0},
+        "USD": {"income": 0, "expense": 0, "balance": 0}
+    }
+    
+    by_category = {}
+    by_date = {}
+    
+    for t in transactions:
+        curr = t["currency"]
+        amount = t["amount"]
+        t_type = t["type"]
+        cat = t["category"]
+        date = t["date"]
+        
+        # Totals
+        if t_type == "income":
+            totals[curr]["income"] += amount
+        else:
+            totals[curr]["expense"] += amount
+        
+        # By category
+        key = f"{cat}_{curr}"
+        if key not in by_category:
+            by_category[key] = {"category": cat, "currency": curr, "income": 0, "expense": 0}
+        
+        if t_type == "income":
+            by_category[key]["income"] += amount
+        else:
+            by_category[key]["expense"] += amount
+        
+        # By date
+        date_key = f"{date}_{curr}"
+        if date_key not in by_date:
+            by_date[date_key] = {"date": date, "currency": curr, "income": 0, "expense": 0}
+        
+        if t_type == "income":
+            by_date[date_key]["income"] += amount
+        else:
+            by_date[date_key]["expense"] += amount
+    
+    # Calculate balances
+    for curr in totals:
+        totals[curr]["balance"] = totals[curr]["income"] - totals[curr]["expense"]
+    
+    return {
+        "totals": totals,
+        "by_category": list(by_category.values()),
+        "by_date": sorted(by_date.values(), key=lambda x: x["date"])
+    }
 
 # Include the router in the main app
 app.include_router(api_router)

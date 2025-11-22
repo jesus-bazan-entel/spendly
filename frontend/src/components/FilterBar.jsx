@@ -1,0 +1,126 @@
+import { Card } from "./ui/card";
+import { Label } from "./ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Input } from "./ui/input";
+import { Button } from "./ui/button";
+import { X } from "lucide-react";
+
+const CATEGORIES = [
+  "Comida",
+  "Salud",
+  "Movilidad",
+  "Entretenimiento",
+  "Educación",
+  "Personalizada",
+  "Sin categoría"
+];
+
+export default function FilterBar({ filters, onFilterChange }) {
+  const handleClear = () => {
+    onFilterChange({
+      type: "",
+      currency: "",
+      category: "",
+      start_date: "",
+      end_date: ""
+    });
+  };
+
+  const hasActiveFilters = Object.values(filters).some((value) => value !== "");
+
+  return (
+    <Card className="p-6 bg-white shadow-lg" data-testid="filter-bar">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-lg font-semibold text-gray-900">Filtros</h3>
+        {hasActiveFilters && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleClear}
+            className="gap-2 text-gray-600"
+            data-testid="clear-filters-button"
+          >
+            <X className="w-4 h-4" />
+            Limpiar
+          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div>
+          <Label className="text-sm">Tipo</Label>
+          <Select
+            value={filters.type}
+            onValueChange={(value) => onFilterChange({ ...filters, type: value })}
+          >
+            <SelectTrigger data-testid="filter-type">
+              <SelectValue placeholder="Todos" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">Todos</SelectItem>
+              <SelectItem value="expense">Gastos</SelectItem>
+              <SelectItem value="income">Ingresos</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div>
+          <Label className="text-sm">Moneda</Label>
+          <Select
+            value={filters.currency}
+            onValueChange={(value) => onFilterChange({ ...filters, currency: value })}
+          >
+            <SelectTrigger data-testid="filter-currency">
+              <SelectValue placeholder="Todas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">Todas</SelectItem>
+              <SelectItem value="PEN">Soles (PEN)</SelectItem>
+              <SelectItem value="USD">Dólares (USD)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div>
+          <Label className="text-sm">Categoría</Label>
+          <Select
+            value={filters.category}
+            onValueChange={(value) => onFilterChange({ ...filters, category: value })}
+          >
+            <SelectTrigger data-testid="filter-category">
+              <SelectValue placeholder="Todas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">Todas</SelectItem>
+              {CATEGORIES.map((cat) => (
+                <SelectItem key={cat} value={cat}>
+                  {cat}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div>
+          <Label className="text-sm">Desde</Label>
+          <Input
+            type="date"
+            value={filters.start_date}
+            onChange={(e) => onFilterChange({ ...filters, start_date: e.target.value })}
+            data-testid="filter-start-date"
+          />
+        </div>
+
+        <div>
+          <Label className="text-sm">Hasta</Label>
+          <Input
+            type="date"
+            value={filters.end_date}
+            onChange={(e) => onFilterChange({ ...filters, end_date: e.target.value })}
+            data-testid="filter-end-date"
+          />
+        </div>
+      </div>
+    </Card>
+  );
+}
