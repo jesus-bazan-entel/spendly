@@ -51,9 +51,9 @@ export default function Dashboard() {
   const fetchTransactions = async () => {
     try {
       const params = {};
-      if (filters.type) params.type = filters.type;
-      if (filters.currency) params.currency = filters.currency;
-      if (filters.category) params.category = filters.category;
+      if (filters.type && filters.type !== "all") params.type = filters.type;
+      if (filters.currency && filters.currency !== "all") params.currency = filters.currency;
+      if (filters.category && filters.category !== "all") params.category = filters.category;
       if (filters.start_date) params.start_date = filters.start_date;
       if (filters.end_date) params.end_date = filters.end_date;
 
