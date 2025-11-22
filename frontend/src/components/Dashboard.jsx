@@ -20,9 +20,9 @@ export default function Dashboard() {
   const [editingTransaction, setEditingTransaction] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [filters, setFilters] = useState({
-    type: "",
-    currency: "",
-    category: "",
+    type: "all",
+    currency: "all",
+    category: "all",
     start_date: "",
     end_date: ""
   });
