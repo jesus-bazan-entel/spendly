@@ -40,6 +40,111 @@ class CashFlowAPITester:
         })
         return success
 
+    def test_email_register(self, email, password, name):
+        """Test email registration"""
+        try:
+            data = {
+                "email": email,
+                "password": password,
+                "name": name
+            }
+            response = requests.post(f"{self.api_url}/auth/register", json=data, timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                response_data = response.json()
+                self.session_token = response_data.get('session_token')
+                self.user_id = response_data.get('user', {}).get('id')
+                if self.session_token:
+                    self.headers['Authorization'] = f'Bearer {self.session_token}'
+                details += f" | User: {response_data.get('user', {}).get('name', 'Unknown')}"
+            else:
+                details += f" | Error: {response.text[:100]}"
+            return self.log_test("Auth - Email Registration", success, details)
+        except Exception as e:
+            return self.log_test("Auth - Email Registration", False, f"Error: {str(e)}")
+
+    def test_email_login(self, email, password):
+        """Test email login"""
+        try:
+            data = {
+                "email": email,
+                "password": password
+            }
+            response = requests.post(f"{self.api_url}/auth/login", json=data, timeout=10)
+            success = response.status_code == 200
+            details = f"Status: {response.status_code}"
+            if success:
+                response_data = response.json()
+                self.session_token = response_data.get('session_token')
+                self.user_id = response_data.get('user', {}).get('id')
+                if self.session_token:
+                    self.headers['Authorization'] = f'Bearer {self.session_token}'
+                details += f" | User: {response_data.get('user', {}).get('name', 'Unknown')}"
+            else:
+                details += f" | Error: {response.text[:100]}"
+            return self.log_test("Auth - Email Login", success, details)
+        except Exception as e:
+            return self.log_test("Auth - Email Login", False, f"Error: {str(e)}")
+
+    def test_password_validation(self):
+        """Test password validation (minimum 6 characters)"""
+        try:
+            # Test with short password
+            data = {
+                "email": f"test_short_{uuid.uuid4().hex[:8]}@test.com",
+                "password": "123",  # Too short
+                "name": "Test User"
+            }
+            response = requests.post(f"{self.api_url}/auth/register", json=data, timeout=10)
+            # Should fail with validation error
+            success = response.status_code != 200
+            details = f"Status: {response.status_code} (should fail for short password)"
+            if not success:
+                details += " | ERROR: Short password was accepted"
+            return self.log_test("Auth - Password Validation (short)", success, details)
+        except Exception as e:
+            return self.log_test("Auth - Password Validation (short)", False, f"Error: {str(e)}")
+
+    def test_duplicate_email(self, email):
+        """Test duplicate email registration"""
+        try:
+            data = {
+                "email": email,
+                "password": "password123",
+                "name": "Duplicate User"
+            }
+            response = requests.post(f"{self.api_url}/auth/register", json=data, timeout=10)
+            # Should fail with 400 status
+            success = response.status_code == 400
+            details = f"Status: {response.status_code}"
+            if success:
+                details += " | Correctly rejected duplicate email"
+            else:
+                details += " | ERROR: Duplicate email was accepted"
+            return self.log_test("Auth - Duplicate Email Rejection", success, details)
+        except Exception as e:
+            return self.log_test("Auth - Duplicate Email Rejection", False, f"Error: {str(e)}")
+
+    def test_wrong_password(self, email):
+        """Test login with wrong password"""
+        try:
+            data = {
+                "email": email,
+                "password": "wrongpassword"
+            }
+            response = requests.post(f"{self.api_url}/auth/login", json=data, timeout=10)
+            # Should fail with 401 status
+            success = response.status_code == 401
+            details = f"Status: {response.status_code}"
+            if success:
+                details += " | Correctly rejected wrong password"
+            else:
+                details += " | ERROR: Wrong password was accepted"
+            return self.log_test("Auth - Wrong Password Rejection", success, details)
+        except Exception as e:
+            return self.log_test("Auth - Wrong Password Rejection", False, f"Error: {str(e)}")
+
     def test_auth_me(self):
         """Test authentication endpoint"""
         try:
