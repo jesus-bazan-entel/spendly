@@ -213,6 +213,10 @@ async def create_session(data: SessionCreate, response: Response):
 @api_router.post("/auth/register")
 async def register(data: EmailRegister, response: Response):
     """Register a new user with email and password"""
+    # Validate password length
+    if len(data.password) < 6:
+        raise HTTPException(status_code=400, detail="La contraseña debe tener al menos 6 caracteres")
+    
     # Check if user already exists
     existing_user = await db.users.find_one({"email": data.email}, {"_id": 0})
     if existing_user:
