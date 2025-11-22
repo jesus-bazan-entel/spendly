@@ -9,8 +9,8 @@ class CashFlowAPITester:
     def __init__(self, base_url="https://cash-flow-app-88.preview.emergentagent.com"):
         self.base_url = base_url
         self.api_url = f"{base_url}/api"
-        self.session_token = "test_session_1763836690158"  # From MongoDB setup
-        self.user_id = "test-user-1763836690158"
+        self.session_token = "test_session_1763837050303"  # From MongoDB setup
+        self.user_id = "test-user-1763837050303"
         self.headers = {
             'Content-Type': 'application/json',
             'Authorization': f'Bearer {self.session_token}'
