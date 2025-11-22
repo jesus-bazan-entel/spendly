@@ -18,15 +18,15 @@ const CATEGORIES = [
 export default function FilterBar({ filters, onFilterChange }) {
   const handleClear = () => {
     onFilterChange({
-      type: "",
-      currency: "",
-      category: "",
+      type: "all",
+      currency: "all",
+      category: "all",
       start_date: "",
       end_date: ""
     });
   };
 
-  const hasActiveFilters = Object.values(filters).some((value) => value !== "");
+  const hasActiveFilters = Object.values(filters).some((value) => value !== "" && value !== "all");
 
   return (
     <Card className="p-6 bg-white shadow-lg" data-testid="filter-bar">
@@ -57,7 +57,7 @@ export default function FilterBar({ filters, onFilterChange }) {
               <SelectValue placeholder="Todos" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Todos</SelectItem>
+              <SelectItem value="all">Todos</SelectItem>
               <SelectItem value="expense">Gastos</SelectItem>
               <SelectItem value="income">Ingresos</SelectItem>
             </SelectContent>
@@ -74,7 +74,7 @@ export default function FilterBar({ filters, onFilterChange }) {
               <SelectValue placeholder="Todas" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Todas</SelectItem>
+              <SelectItem value="all">Todas</SelectItem>
               <SelectItem value="PEN">Soles (PEN)</SelectItem>
               <SelectItem value="USD">Dólares (USD)</SelectItem>
             </SelectContent>
@@ -91,7 +91,7 @@ export default function FilterBar({ filters, onFilterChange }) {
               <SelectValue placeholder="Todas" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Todas</SelectItem>
+              <SelectItem value="all">Todas</SelectItem>
               {CATEGORIES.map((cat) => (
                 <SelectItem key={cat} value={cat}>
                   {cat}
