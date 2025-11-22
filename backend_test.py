@@ -282,14 +282,38 @@ class CashFlowAPITester:
 
     def run_comprehensive_test(self):
         """Run all tests in sequence"""
-        print("🚀 Starting Cash Flow API Tests")
+        print("🚀 Starting Cash Flow API Tests - Dual Authentication")
         print(f"📍 Testing against: {self.api_url}")
-        print(f"🔑 Using session token: {self.session_token[:20]}...")
         print("=" * 60)
 
-        # Test 1: Authentication
+        # Test 1: Email Authentication Flow
+        print("\n🔐 Testing Email Authentication...")
+        
+        # Generate unique test user
+        test_email = f"test_user_{uuid.uuid4().hex[:8]}@test.com"
+        test_password = "testpass123"
+        test_name = "Test User"
+        
+        # Test password validation
+        self.test_password_validation()
+        
+        # Test registration
+        if not self.test_email_register(test_email, test_password, test_name):
+            print("❌ Email registration failed - continuing with existing user")
+            # Try to login with existing test user
+            if not self.test_email_login("prueba@test.com", "password123"):
+                print("❌ Email login failed - stopping tests")
+                return False
+        
+        # Test duplicate email
+        self.test_duplicate_email(test_email)
+        
+        # Test wrong password
+        self.test_wrong_password(test_email)
+        
+        # Test current user endpoint
         if not self.test_auth_me():
-            print("❌ Authentication failed - stopping tests")
+            print("❌ Authentication check failed - stopping tests")
             return False
 
         # Test 2: Create transactions (different types and currencies)
