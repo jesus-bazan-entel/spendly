@@ -6,11 +6,12 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, EmailStr
 from typing import List, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
 import requests
+import bcrypt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -34,6 +35,8 @@ class User(BaseModel):
     email: str
     name: str
     picture: Optional[str] = None
+    password_hash: Optional[str] = None  # For email auth
+    auth_type: str = "google"  # "google" or "email"
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class UserSession(BaseModel):
@@ -60,6 +63,15 @@ class Transaction(BaseModel):
 class SessionCreate(BaseModel):
     session_id: str
 
+class EmailRegister(BaseModel):
+    email: EmailStr
+    password: str
+    name: str
+
+class EmailLogin(BaseModel):
+    email: EmailStr
+    password: str
+
 class TransactionCreate(BaseModel):
     type: str
     amount: float
@@ -77,6 +89,17 @@ class TransactionUpdate(BaseModel):
     custom_category: Optional[str] = None
     description: Optional[str] = None
     date: Optional[str] = None
+
+# ==================== HELPER FUNCTIONS ====================
+
+def hash_password(password: str) -> str:
+    """Hash a password using bcrypt"""
+    salt = bcrypt.gensalt()
+    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+
+def verify_password(password: str, hashed: str) -> bool:
+    """Verify a password against its hash"""
+    return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))
 
 # ==================== AUTH DEPENDENCY ====================
 
@@ -123,7 +146,7 @@ async def get_current_user(request: Request, authorization: Optional[str] = Head
 
 @api_router.post("/auth/session")
 async def create_session(data: SessionCreate, response: Response):
-    """Process session_id and create session_token"""
+    """Process session_id from Google OAuth and create session_token"""
     try:
         # Call Emergent auth API
         headers = {"X-Session-ID": data.session_id}
@@ -149,7 +172,8 @@ async def create_session(data: SessionCreate, response: Response):
                 id=auth_data["id"],
                 email=auth_data["email"],
                 name=auth_data["name"],
-                picture=auth_data.get("picture")
+                picture=auth_data.get("picture"),
+                auth_type="google"
             )
             user_doc = user.model_dump()
             user_doc["created_at"] = user_doc["created_at"].isoformat()
@@ -185,6 +209,103 @@ async def create_session(data: SessionCreate, response: Response):
     
     except requests.RequestException as e:
         raise HTTPException(status_code=500, detail=f"Auth service error: {str(e)}")
+
+@api_router.post("/auth/register")
+async def register(data: EmailRegister, response: Response):
+    """Register a new user with email and password"""
+    # Check if user already exists
+    existing_user = await db.users.find_one({"email": data.email}, {"_id": 0})
+    if existing_user:
+        raise HTTPException(status_code=400, detail="El email ya está registrado")
+    
+    # Create new user
+    user = User(
+        email=data.email,
+        name=data.name,
+        password_hash=hash_password(data.password),
+        auth_type="email"
+    )
+    
+    user_doc = user.model_dump()
+    user_doc["created_at"] = user_doc["created_at"].isoformat()
+    await db.users.insert_one(user_doc)
+    
+    # Create session
+    session_token = str(uuid.uuid4())
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    
+    session = UserSession(
+        user_id=user.id,
+        session_token=session_token,
+        expires_at=expires_at
+    )
+    
+    session_doc = session.model_dump()
+    session_doc["expires_at"] = session_doc["expires_at"].isoformat()
+    session_doc["created_at"] = session_doc["created_at"].isoformat()
+    await db.user_sessions.insert_one(session_doc)
+    
+    # Set cookie
+    response.set_cookie(
+        key="session_token",
+        value=session_token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+        max_age=7*24*60*60
+    )
+    
+    return {"user": user.model_dump(), "session_token": session_token}
+
+@api_router.post("/auth/login")
+async def login(data: EmailLogin, response: Response):
+    """Login with email and password"""
+    # Find user
+    user_doc = await db.users.find_one({"email": data.email}, {"_id": 0})
+    if not user_doc:
+        raise HTTPException(status_code=401, detail="Email o contraseña incorrectos")
+    
+    # Verify password
+    if not user_doc.get("password_hash"):
+        raise HTTPException(status_code=401, detail="Esta cuenta usa autenticación de Google")
+    
+    if not verify_password(data.password, user_doc["password_hash"]):
+        raise HTTPException(status_code=401, detail="Email o contraseña incorrectos")
+    
+    # Convert timestamp if needed
+    if isinstance(user_doc['created_at'], str):
+        user_doc['created_at'] = datetime.fromisoformat(user_doc['created_at'])
+    
+    user = User(**user_doc)
+    
+    # Create session
+    session_token = str(uuid.uuid4())
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    
+    session = UserSession(
+        user_id=user.id,
+        session_token=session_token,
+        expires_at=expires_at
+    )
+    
+    session_doc = session.model_dump()
+    session_doc["expires_at"] = session_doc["expires_at"].isoformat()
+    session_doc["created_at"] = session_doc["created_at"].isoformat()
+    await db.user_sessions.insert_one(session_doc)
+    
+    # Set cookie
+    response.set_cookie(
+        key="session_token",
+        value=session_token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+        max_age=7*24*60*60
+    )
+    
+    return {"user": user.model_dump(), "session_token": session_token}
 
 @api_router.get("/auth/me", response_model=User)
 async def get_me(request: Request, authorization: Optional[str] = Header(None)):
