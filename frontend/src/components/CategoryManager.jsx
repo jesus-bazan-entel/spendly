@@ -67,6 +67,42 @@ export default function CategoryManager({ onClose }) {
     }
   };
 
+  const handleStartEdit = (category) => {
+    if (category.is_default) {
+      toast.error("No se pueden editar las categorías predeterminadas");
+      return;
+    }
+    setEditingId(category.id);
+    setEditingName(category.name);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+    setEditingName("");
+  };
+
+  const handleSaveEdit = async (categoryId) => {
+    if (!editingName.trim()) {
+      toast.error("El nombre no puede estar vacío");
+      return;
+    }
+
+    try {
+      await axios.put(
+        `${API}/categories/${categoryId}`,
+        { name: editingName.trim() },
+        { withCredentials: true }
+      );
+      toast.success("Categoría actualizada");
+      setEditingId(null);
+      setEditingName("");
+      fetchCategories();
+    } catch (err) {
+      console.error("Error updating category:", err);
+      toast.error(err.response?.data?.detail || "Error al actualizar");
+    }
+  };
+
   return (
     <Card className="p-6 bg-white shadow-xl border-2 border-gray-200 relative" data-testid="category-manager">
       <button
