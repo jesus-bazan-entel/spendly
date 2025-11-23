@@ -406,6 +406,42 @@ async def create_category(data: CategoryCreate, request: Request, authorization:
     
     return category
 
+@api_router.put("/categories/{category_id}", response_model=Category)
+async def update_category(category_id: str, data: CategoryCreate, request: Request, authorization: Optional[str] = Header(None)):
+    """Update a category name"""
+    user = await get_current_user(request, authorization)
+    
+    # Find category
+    category = await db.categories.find_one({"id": category_id, "user_id": user.id}, {"_id": 0})
+    if not category:
+        raise HTTPException(status_code=404, detail="Categoría no encontrada")
+    
+    # Don't allow editing default categories
+    if category.get("is_default"):
+        raise HTTPException(status_code=400, detail="No se pueden editar las categorías predeterminadas")
+    
+    # Check if new name already exists for this user
+    existing = await db.categories.find_one({
+        "user_id": user.id,
+        "name": data.name.strip(),
+        "id": {"$ne": category_id}
+    }, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=400, detail="Ya existe una categoría con este nombre")
+    
+    # Update category
+    await db.categories.update_one(
+        {"id": category_id},
+        {"$set": {"name": data.name.strip()}}
+    )
+    
+    # Get updated category
+    updated = await db.categories.find_one({"id": category_id}, {"_id": 0})
+    if isinstance(updated['created_at'], str):
+        updated['created_at'] = datetime.fromisoformat(updated['created_at'])
+    
+    return Category(**updated)
+
 @api_router.delete("/categories/{category_id}")
 async def delete_category(category_id: str, request: Request, authorization: Optional[str] = Header(None)):
     """Delete a category"""
