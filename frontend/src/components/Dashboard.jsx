@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { Button } from "./ui/button";
-import { Loader2, LogOut, Plus } from "lucide-react";
+import { Loader2, LogOut, Plus, Settings } from "lucide-react";
 import { toast } from "sonner";
 import TransactionForm from "./TransactionForm";
 import TransactionList from "./TransactionList";
 import Analytics from "./Analytics";
 import FilterBar from "./FilterBar";
+import CategoryManager from "./CategoryManager";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -17,6 +18,7 @@ export default function Dashboard() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [showCategoryManager, setShowCategoryManager] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [filters, setFilters] = useState({
@@ -124,16 +126,28 @@ export default function Dashboard() {
               <p className="text-xs text-gray-500">{user?.email}</p>
             </div>
           </div>
-          <Button
-            onClick={handleLogout}
-            variant="outline"
-            size="sm"
-            className="gap-2"
-            data-testid="logout-button"
-          >
-            <LogOut className="w-4 h-4" />
-            Salir
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => setShowCategoryManager(true)}
+              variant="outline"
+              size="sm"
+              className="gap-2"
+              data-testid="manage-categories-button"
+            >
+              <Settings className="w-4 h-4" />
+              Categorías
+            </Button>
+            <Button
+              onClick={handleLogout}
+              variant="outline"
+              size="sm"
+              className="gap-2"
+              data-testid="logout-button"
+            >
+              <LogOut className="w-4 h-4" />
+              Salir
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -165,6 +179,13 @@ export default function Dashboard() {
               setEditingTransaction(null);
             }}
             onSaved={handleTransactionSaved}
+          />
+        )}
+
+        {/* Category Manager */}
+        {showCategoryManager && (
+          <CategoryManager
+            onClose={() => setShowCategoryManager(false)}
           />
         )}
 

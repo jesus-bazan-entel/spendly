@@ -46,6 +46,14 @@ class UserSession(BaseModel):
     expires_at: datetime
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+class Category(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    name: str
+    is_default: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
 class Transaction(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -54,7 +62,6 @@ class Transaction(BaseModel):
     amount: float
     currency: str  # "PEN" or "USD"
     category: str
-    custom_category: Optional[str] = None
     description: Optional[str] = None
     date: str  # YYYY-MM-DD format
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -72,12 +79,14 @@ class EmailLogin(BaseModel):
     email: EmailStr
     password: str
 
+class CategoryCreate(BaseModel):
+    name: str
+
 class TransactionCreate(BaseModel):
     type: str
     amount: float
     currency: str
     category: str
-    custom_category: Optional[str] = None
     description: Optional[str] = None
     date: str
 
@@ -86,7 +95,6 @@ class TransactionUpdate(BaseModel):
     amount: Optional[float] = None
     currency: Optional[str] = None
     category: Optional[str] = None
-    custom_category: Optional[str] = None
     description: Optional[str] = None
     date: Optional[str] = None
 
@@ -178,6 +186,9 @@ async def create_session(data: SessionCreate, response: Response):
             user_doc = user.model_dump()
             user_doc["created_at"] = user_doc["created_at"].isoformat()
             await db.users.insert_one(user_doc)
+            
+            # Create default categories for new user
+            await create_default_categories(user.id)
         
         # Create session
         session_token = auth_data["session_token"]
@@ -210,6 +221,30 @@ async def create_session(data: SessionCreate, response: Response):
     except requests.RequestException as e:
         raise HTTPException(status_code=500, detail=f"Auth service error: {str(e)}")
 
+async def create_default_categories(user_id: str):
+    """Create default categories for a new user"""
+    default_categories = [
+        "Comida",
+        "Salud",
+        "Movilidad",
+        "Entretenimiento",
+        "Educación",
+        "Vivienda",
+        "Servicios",
+        "Compras",
+        "Otros"
+    ]
+    
+    for cat_name in default_categories:
+        category = Category(
+            user_id=user_id,
+            name=cat_name,
+            is_default=True
+        )
+        cat_doc = category.model_dump()
+        cat_doc["created_at"] = cat_doc["created_at"].isoformat()
+        await db.categories.insert_one(cat_doc)
+
 @api_router.post("/auth/register")
 async def register(data: EmailRegister, response: Response):
     """Register a new user with email and password"""
@@ -233,6 +268,9 @@ async def register(data: EmailRegister, response: Response):
     user_doc = user.model_dump()
     user_doc["created_at"] = user_doc["created_at"].isoformat()
     await db.users.insert_one(user_doc)
+    
+    # Create default categories
+    await create_default_categories(user.id)
     
     # Create session
     session_token = str(uuid.uuid4())
@@ -330,6 +368,61 @@ async def logout(request: Request, response: Response, authorization: Optional[s
     response.delete_cookie("session_token", path="/", samesite="none", secure=True)
     return {"message": "Logged out successfully"}
 
+# ==================== CATEGORY ROUTES ====================
+
+@api_router.get("/categories", response_model=List[Category])
+async def get_categories(request: Request, authorization: Optional[str] = Header(None)):
+    """Get all categories for the current user"""
+    user = await get_current_user(request, authorization)
+    
+    categories = await db.categories.find({"user_id": user.id}, {"_id": 0}).sort("name", 1).to_list(1000)
+    
+    # Convert timestamps
+    for cat in categories:
+        if isinstance(cat['created_at'], str):
+            cat['created_at'] = datetime.fromisoformat(cat['created_at'])
+    
+    return categories
+
+@api_router.post("/categories", response_model=Category)
+async def create_category(data: CategoryCreate, request: Request, authorization: Optional[str] = Header(None)):
+    """Create a new category"""
+    user = await get_current_user(request, authorization)
+    
+    # Check if category already exists for this user
+    existing = await db.categories.find_one({"user_id": user.id, "name": data.name.strip()}, {"_id": 0})
+    if existing:
+        raise HTTPException(status_code=400, detail="Ya existe una categoría con este nombre")
+    
+    category = Category(
+        user_id=user.id,
+        name=data.name.strip(),
+        is_default=False
+    )
+    
+    cat_doc = category.model_dump()
+    cat_doc["created_at"] = cat_doc["created_at"].isoformat()
+    await db.categories.insert_one(cat_doc)
+    
+    return category
+
+@api_router.delete("/categories/{category_id}")
+async def delete_category(category_id: str, request: Request, authorization: Optional[str] = Header(None)):
+    """Delete a category"""
+    user = await get_current_user(request, authorization)
+    
+    # Find category
+    category = await db.categories.find_one({"id": category_id, "user_id": user.id}, {"_id": 0})
+    if not category:
+        raise HTTPException(status_code=404, detail="Categoría no encontrada")
+    
+    # Don't allow deleting default categories
+    if category.get("is_default"):
+        raise HTTPException(status_code=400, detail="No se pueden eliminar las categorías predeterminadas")
+    
+    await db.categories.delete_one({"id": category_id})
+    return {"message": "Categoría eliminada"}
+
 # ==================== TRANSACTION ROUTES ====================
 
 @api_router.post("/transactions", response_model=Transaction)
@@ -343,7 +436,6 @@ async def create_transaction(data: TransactionCreate, request: Request, authoriz
         amount=data.amount,
         currency=data.currency,
         category=data.category,
-        custom_category=data.custom_category,
         description=data.description,
         date=data.date
     )

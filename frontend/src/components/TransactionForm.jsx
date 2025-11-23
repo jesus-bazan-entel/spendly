@@ -6,33 +6,30 @@ import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Textarea } from "./ui/textarea";
 import { Card } from "./ui/card";
-import { X } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
+import { X, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
-
-const CATEGORIES = [
-  "Comida",
-  "Salud",
-  "Movilidad",
-  "Entretenimiento",
-  "Educación",
-  "Personalizada",
-  "Sin categoría"
-];
 
 export default function TransactionForm({ transaction, onClose, onSaved }) {
   const [formData, setFormData] = useState({
     type: "expense",
     amount: "",
     currency: "PEN",
-    category: "Comida",
-    custom_category: "",
+    category: "",
     description: "",
     date: new Date().toISOString().split("T")[0]
   });
   const [loading, setLoading] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+
+  useEffect(() => {
+    fetchCategories();
+  }, []);
 
   useEffect(() => {
     if (transaction) {
@@ -41,12 +38,43 @@ export default function TransactionForm({ transaction, onClose, onSaved }) {
         amount: transaction.amount.toString(),
         currency: transaction.currency,
         category: transaction.category,
-        custom_category: transaction.custom_category || "",
         description: transaction.description || "",
         date: transaction.date
       });
+    } else if (categories.length > 0) {
+      setFormData(prev => ({ ...prev, category: categories[0].name }));
     }
-  }, [transaction]);
+  }, [transaction, categories]);
+
+  const fetchCategories = async () => {
+    try {
+      const response = await axios.get(`${API}/categories`, { withCredentials: true });
+      setCategories(response.data);
+      if (response.data.length > 0 && !formData.category) {
+        setFormData(prev => ({ ...prev, category: response.data[0].name }));
+      }
+    } catch (err) {
+      console.error("Error fetching categories:", err);
+    }
+  };
+
+  const handleCreateCategory = async () => {
+    if (!newCategoryName.trim()) {
+      toast.error("Ingresa un nombre para la categoría");
+      return;
+    }
+
+    try {
+      await axios.post(`${API}/categories`, { name: newCategoryName.trim() }, { withCredentials: true });
+      toast.success("Categoría creada");
+      setNewCategoryName("");
+      setShowNewCategory(false);
+      await fetchCategories();
+    } catch (err) {
+      console.error("Error creating category:", err);
+      toast.error(err.response?.data?.detail || "Error al crear categoría");
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -139,35 +167,76 @@ export default function TransactionForm({ transaction, onClose, onSaved }) {
         </div>
 
         <div>
-          <Label>Categoría *</Label>
+          <div className="flex items-center justify-between mb-2">
+            <Label>Categoría *</Label>
+            <Dialog open={showNewCategory} onOpenChange={setShowNewCategory}>
+              <DialogTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1 text-teal-600 hover:text-teal-700 h-auto p-1"
+                  data-testid="add-category-button"
+                >
+                  <Plus className="w-4 h-4" />
+                  Nueva categoría
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Crear Nueva Categoría</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4 mt-4">
+                  <div>
+                    <Label>Nombre de la categoría</Label>
+                    <Input
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="Ej: Transporte, Ropa, etc."
+                      data-testid="new-category-input"
+                      onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), handleCreateCategory())}
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      onClick={handleCreateCategory}
+                      className="flex-1 bg-teal-600 hover:bg-teal-700"
+                      data-testid="create-category-button"
+                    >
+                      Crear
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setShowNewCategory(false);
+                        setNewCategoryName("");
+                      }}
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
           <Select
             value={formData.category}
             onValueChange={(value) => setFormData({ ...formData, category: value })}
           >
             <SelectTrigger data-testid="category-select">
-              <SelectValue />
+              <SelectValue placeholder="Selecciona una categoría" />
             </SelectTrigger>
             <SelectContent>
-              {CATEGORIES.map((cat) => (
-                <SelectItem key={cat} value={cat}>
-                  {cat}
+              {categories.map((cat) => (
+                <SelectItem key={cat.id} value={cat.name}>
+                  {cat.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
-
-        {formData.category === "Personalizada" && (
-          <div>
-            <Label>Categoría Personalizada</Label>
-            <Input
-              value={formData.custom_category}
-              onChange={(e) => setFormData({ ...formData, custom_category: e.target.value })}
-              placeholder="Ingresa tu categoría"
-              data-testid="custom-category-input"
-            />
-          </div>
-        )}
 
         <div>
           <Label>Fecha *</Label>
