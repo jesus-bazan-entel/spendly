@@ -147,24 +147,71 @@ export default function CategoryManager({ onClose }) {
               className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-200"
               data-testid={`category-item-${category.id}`}
             >
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-gray-900">{category.name}</span>
-                {category.is_default && (
-                  <span className="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded-full">
-                    Predeterminada
-                  </span>
-                )}
-              </div>
-              {!category.is_default && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => handleDelete(category.id, category.name, category.is_default)}
-                  className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                  data-testid={`delete-category-${category.id}`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
+              {editingId === category.id ? (
+                // Edit Mode
+                <>
+                  <Input
+                    value={editingName}
+                    onChange={(e) => setEditingName(e.target.value)}
+                    className="flex-1 mr-2"
+                    data-testid={`edit-category-input-${category.id}`}
+                    onKeyPress={(e) => e.key === 'Enter' && handleSaveEdit(category.id)}
+                  />
+                  <div className="flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleSaveEdit(category.id)}
+                      className="text-green-600 hover:text-green-700 hover:bg-green-50"
+                      data-testid={`save-category-${category.id}`}
+                    >
+                      <Check className="w-4 h-4" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={handleCancelEdit}
+                      className="text-gray-600 hover:text-gray-700 hover:bg-gray-100"
+                      data-testid={`cancel-edit-${category.id}`}
+                    >
+                      <XCircle className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                // View Mode
+                <>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-gray-900">{category.name}</span>
+                    {category.is_default && (
+                      <span className="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded-full">
+                        Predeterminada
+                      </span>
+                    )}
+                  </div>
+                  {!category.is_default && (
+                    <div className="flex gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleStartEdit(category)}
+                        className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                        data-testid={`edit-category-${category.id}`}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleDelete(category.id, category.name, category.is_default)}
+                        className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                        data-testid={`delete-category-${category.id}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           ))}
