@@ -24,13 +24,16 @@ export default function Landing() {
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        const response = await axios.get(`${API}/auth/me`, { withCredentials: true });
-        if (response.data) {
+        const response = await axios.get(`${API}/auth/me`, {
+          withCredentials: true,
+          validateStatus: (s) => (s >= 200 && s < 300) || s === 401,
+        });
+        if (response.status !== 401 && response.data) {
           navigate("/dashboard");
           return;
         }
       } catch (err) {
-        // Not authenticated
+        // Not authenticated — silent on landing
       }
       setLoading(false);
     };

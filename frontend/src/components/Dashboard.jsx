@@ -41,7 +41,14 @@ export default function Dashboard() {
 
   const checkAuth = async () => {
     try {
-      const response = await axios.get(`${API}/auth/me`, { withCredentials: true });
+      const response = await axios.get(`${API}/auth/me`, {
+        withCredentials: true,
+        validateStatus: (s) => (s >= 200 && s < 300) || s === 401,
+      });
+      if (response.status === 401) {
+        navigate("/");
+        return;
+      }
       setUser(response.data);
     } catch (err) {
       navigate("/");
