@@ -12,7 +12,7 @@ import { toast } from "sonner";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-export default function Landing() {
+export default function Landing({ onAuthed }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
@@ -29,6 +29,7 @@ export default function Landing() {
           validateStatus: (s) => (s >= 200 && s < 300) || s === 401,
         });
         if (response.status !== 401 && response.data) {
+          onAuthed?.(response.data);
           navigate("/dashboard");
           return;
         }
@@ -58,6 +59,7 @@ export default function Landing() {
       );
 
       if (response.data) {
+        onAuthed?.(response.data.user || response.data);
         window.location.hash = "";
         toast.success("¡Bienvenido!");
         navigate("/dashboard");
@@ -87,6 +89,7 @@ export default function Landing() {
       );
       
       if (response.data) {
+        onAuthed?.(response.data.user || response.data);
         toast.success("¡Bienvenido!");
         navigate("/dashboard");
       }

@@ -18,19 +18,20 @@ const COLORS = [
   "#f97316", // orange
 ];
 
-export default function Analytics({ filters }) {
+export default function Analytics({ filters, workspaceId }) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchSummary();
-  }, [filters]);
+  }, [filters, workspaceId]);
 
   const fetchSummary = async () => {
     try {
       const params = {};
       if (filters.currency && filters.currency !== "all") params.currency = filters.currency;
       if (filters.category && filters.category !== "all") params.category = filters.category;
+      if (filters.activity_id && filters.activity_id !== "all") params.activity_id = filters.activity_id;
       if (filters.start_date) params.start_date = filters.start_date;
       if (filters.end_date) params.end_date = filters.end_date;
 
@@ -67,8 +68,49 @@ export default function Analytics({ filters }) {
     balance: item.income - item.expense
   }));
 
+  const activityData = (summary.by_activity || []).map((item, idx) => ({
+    ...item,
+    displayName: `${item.activity_name || "—"} (${item.currency})`,
+    fill: COLORS[idx % COLORS.length],
+  }));
+
+  const consolidated = summary.consolidated;
+
   return (
     <div className="space-y-6" data-testid="analytics-section">
+      {consolidated && (
+        <Card className="p-6 bg-white shadow-lg border-2 border-teal-200" data-testid="summary-consolidated">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-semibold text-gray-900">
+              Balance consolidado (en PEN)
+            </h3>
+            <span className="text-xs text-gray-500">
+              TC 1 USD = {consolidated.exchange_rate_pen_per_usd?.toFixed(2)} PEN
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-4 text-center">
+            <div>
+              <div className="text-xs text-gray-500">Ingresos</div>
+              <div className="text-lg font-semibold text-green-600">
+                PEN {consolidated.income.toFixed(2)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-gray-500">Gastos</div>
+              <div className="text-lg font-semibold text-red-600">
+                PEN {consolidated.expense.toFixed(2)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-gray-500">Balance</div>
+              <div className={`text-xl font-bold ${consolidated.balance >= 0 ? "text-green-600" : "text-red-600"}`}>
+                PEN {consolidated.balance.toFixed(2)}
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* PEN Summary */}
@@ -139,9 +181,12 @@ export default function Analytics({ filters }) {
       {/* Charts */}
       <Card className="p-6 bg-white shadow-lg" data-testid="charts-section">
         <Tabs defaultValue="category" className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className={`grid w-full ${activityData.length ? "grid-cols-3" : "grid-cols-2"}`}>
             <TabsTrigger value="category" data-testid="tab-category">Por Categoría</TabsTrigger>
             <TabsTrigger value="timeline" data-testid="tab-timeline">Línea de Tiempo</TabsTrigger>
+            {activityData.length > 0 && (
+              <TabsTrigger value="activity" data-testid="tab-activity">Por Actividad</TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="category" className="mt-6">
@@ -189,6 +234,27 @@ export default function Analytics({ filters }) {
               </div>
             ) : (
               <p className="text-center text-gray-500 py-8">No hay datos de categorías</p>
+            )}
+          </TabsContent>
+
+          <TabsContent value="activity" className="mt-6">
+            {activityData.length > 0 ? (
+              <div>
+                <h4 className="text-lg font-semibold mb-4">Gastos e ingresos por actividad</h4>
+                <ResponsiveContainer width="100%" height={340}>
+                  <BarChart data={activityData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                    <XAxis dataKey="displayName" tick={{ fontSize: 11 }} interval={0} angle={-15} textAnchor="end" height={70} />
+                    <YAxis tick={{ fontSize: 12 }} />
+                    <Tooltip />
+                    <Legend />
+                    <Bar dataKey="income" fill="#10b981" name="Ingresos" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="expense" fill="#ef4444" name="Gastos" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <p className="text-center text-gray-500 py-8">No hay datos por actividad</p>
             )}
           </TabsContent>
 

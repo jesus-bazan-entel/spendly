@@ -13,14 +13,15 @@ import { toast } from "sonner";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-export default function TransactionForm({ transaction, onClose, onSaved }) {
+export default function TransactionForm({ transaction, activities = [], isBusiness = false, onClose, onSaved }) {
   const [formData, setFormData] = useState({
     type: "expense",
     amount: "",
     currency: "PEN",
     category: "",
     description: "",
-    date: new Date().toISOString().split("T")[0]
+    date: new Date().toISOString().split("T")[0],
+    activity_id: "",
   });
   const [loading, setLoading] = useState(false);
   const [categories, setCategories] = useState([]);
@@ -39,7 +40,8 @@ export default function TransactionForm({ transaction, onClose, onSaved }) {
         currency: transaction.currency,
         category: transaction.category,
         description: transaction.description || "",
-        date: transaction.date
+        date: transaction.date,
+        activity_id: transaction.activity_id || "",
       });
     } else if (categories.length > 0) {
       setFormData(prev => ({ ...prev, category: categories[0].name }));
@@ -83,7 +85,8 @@ export default function TransactionForm({ transaction, onClose, onSaved }) {
     try {
       const data = {
         ...formData,
-        amount: parseFloat(formData.amount)
+        amount: parseFloat(formData.amount),
+        activity_id: formData.activity_id || null,
       };
 
       if (transaction) {
@@ -248,6 +251,36 @@ export default function TransactionForm({ transaction, onClose, onSaved }) {
             data-testid="date-input"
           />
         </div>
+
+        {isBusiness && (
+          <div>
+            <Label>Actividad (proyecto / emprendimiento / consultoría)</Label>
+            <Select
+              value={formData.activity_id || "__none__"}
+              onValueChange={(v) => setFormData({
+                ...formData,
+                activity_id: v === "__none__" ? "" : v,
+              })}
+            >
+              <SelectTrigger data-testid="activity-select">
+                <SelectValue placeholder="Sin actividad" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Sin actividad</SelectItem>
+                {activities.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.name}
+                    {a.client ? ` · ${a.client}` : ""}
+                    {" · "}
+                    {a.type === "project" ? "Proyecto"
+                      : a.type === "venture" ? "Emprendimiento"
+                      : "Consultoría"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <div>
           <Label>Descripción</Label>

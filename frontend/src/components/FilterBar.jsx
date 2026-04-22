@@ -10,12 +10,12 @@ import { X } from "lucide-react";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-export default function FilterBar({ filters, onFilterChange }) {
+export default function FilterBar({ filters, onFilterChange, activities = [], isBusiness = false, workspaceId }) {
   const [categories, setCategories] = useState([]);
 
   useEffect(() => {
     fetchCategories();
-  }, []);
+  }, [workspaceId]);
 
   const fetchCategories = async () => {
     try {
@@ -30,8 +30,9 @@ export default function FilterBar({ filters, onFilterChange }) {
       type: "all",
       currency: "all",
       category: "all",
+      activity_id: "all",
       start_date: "",
-      end_date: ""
+      end_date: "",
     });
   };
 
@@ -55,7 +56,7 @@ export default function FilterBar({ filters, onFilterChange }) {
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className={`grid grid-cols-1 md:grid-cols-2 gap-4 ${isBusiness ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
         <div>
           <Label className="text-sm">Tipo</Label>
           <Select
@@ -109,6 +110,26 @@ export default function FilterBar({ filters, onFilterChange }) {
             </SelectContent>
           </Select>
         </div>
+
+        {isBusiness && (
+          <div>
+            <Label className="text-sm">Actividad</Label>
+            <Select
+              value={filters.activity_id || "all"}
+              onValueChange={(value) => onFilterChange({ ...filters, activity_id: value })}
+            >
+              <SelectTrigger data-testid="filter-activity">
+                <SelectValue placeholder="Todas" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas</SelectItem>
+                {activities.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <div>
           <Label className="text-sm">Desde</Label>

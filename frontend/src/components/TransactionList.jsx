@@ -2,7 +2,8 @@ import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { Pencil, Trash2 } from "lucide-react";
 
-export default function TransactionList({ transactions, onEdit, onDelete }) {
+export default function TransactionList({ transactions, activities = [], onEdit, onDelete }) {
+  const activityMap = Object.fromEntries((activities || []).map((a) => [a.id, a]));
   if (transactions.length === 0) {
     return (
       <Card className="p-8 text-center bg-white" data-testid="empty-transactions">
@@ -50,7 +51,16 @@ export default function TransactionList({ transactions, onEdit, onDelete }) {
                     : transaction.category}
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-600 max-w-xs truncate">
-                  {transaction.description || "-"}
+                  {transaction.activity_id && activityMap[transaction.activity_id] ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200">
+                        {activityMap[transaction.activity_id].name}
+                      </span>
+                      <span className="text-gray-500">{transaction.description || ""}</span>
+                    </span>
+                  ) : (
+                    transaction.description || "-"
+                  )}
                 </td>
                 <td className="px-4 py-3 text-sm text-right font-semibold">
                   <span
